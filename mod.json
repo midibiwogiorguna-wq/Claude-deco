@@ -1,0 +1,27 @@
+{
+	"geode": "4.0.0",
+	"gd": {
+		"win": "*",
+		"android": "*",
+		"mac": "*",
+		"ios": "*"
+	},
+	"version": "v0.1.0",
+	"id": "yourname.autodeco",
+	"name": "Auto Deco",
+	"developer": "yourname",
+	"description": "Automatically decorates your level in the editor.",
+	"settings": {
+		"density": {
+			"type": "float",
+			"name": "Density",
+			"description": "Overall amount of decoration (0-1).",
+			"default": 0.8,
+			"min": 0,
+			"max": 1,
+			"control": {
+				"slider": true
+			}
+		}
+	}
+}
