@@ -15,15 +15,29 @@ jobs:
           os: windows-latest
         - name: macOS
           os: macos-latest
-        - name: iOS
-          os: macos-latest
-          target: iOS
         - name: Android32
           os: ubuntu-latest
           target: Android32
         - name: Android64
           os: ubuntu-latest
           target: Android64
+        # iOS experiments: bindings main is currently ahead of the SDK on iOS
+        - name: iOS-nightly
+          os: macos-latest
+          target: iOS
+          sdk: nightly
+        - name: iOS-bindings-1206
+          os: macos-latest
+          target: iOS
+          bindings: a10512ff
+        - name: iOS-bindings-1115
+          os: macos-latest
+          target: iOS
+          bindings: b17b28de
+        - name: iOS-bindings-0820
+          os: macos-latest
+          target: iOS
+          bindings: 7f6c2a75
 
     name: ${{ matrix.config.name }}
     runs-on: ${{ matrix.config.os }}
@@ -31,16 +45,26 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
+    - name: Pin bindings
+      if: matrix.config.bindings
+      shell: bash
+      run: |
+        git clone https://github.com/geode-sdk/bindings "$RUNNER_TEMP/bindings"
+        git -C "$RUNNER_TEMP/bindings" checkout ${{ matrix.config.bindings }}
+        echo "GEODE_BINDINGS_REPO_PATH=$RUNNER_TEMP/bindings" >> "$GITHUB_ENV"
+
     - name: Build the mod
       uses: geode-sdk/build-geode-mod@main
       with:
         combine: true
         target: ${{ matrix.config.target }}
+        sdk: ${{ matrix.config.sdk || 'given' }}
 
   package:
     name: Package builds
     runs-on: ubuntu-latest
     needs: ["build"]
+    if: always()
     steps:
     - uses: geode-sdk/build-geode-mod/combine@main
       id: build
