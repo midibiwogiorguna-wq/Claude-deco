@@ -41,6 +41,7 @@ struct Ctx {
 			if (o->m_baseColor) o->m_baseColor->m_colorID = ch;
 			if (o->m_detailColor) o->m_detailColor->m_colorID = ch + 1;
 		}
+		o->m_isNoTouch = true; // pure decoration: never collides or hurts
 		if (behind) o->m_zLayer = ZLayer::B2;
 		created->addObject(o);
 		placed++;
@@ -50,26 +51,33 @@ struct Ctx {
 	float edgeScale() { return 1.f + range(-th.edgeScaleJitter, th.edgeScaleJitter) * .5f; }
 };
 
+// The editor ground line. Blocks resting on the ground have their center at y = 105.
+static constexpr float GROUND_TOP = 90.f;
+
+// Returns the number of objects placed, or -1 if the level has no objects at all.
 static int autoDeco(LevelEditorLayer* lel, Theme const& th, double density, bool useColors) {
-	if (!lel || !lel->m_objects) return 0;
+	if (!lel || !lel->m_objects || lel->m_objects->count() == 0) return -1;
 	Ctx c(lel, th, useColors);
 
-	std::unordered_set<int64_t> solid;
+	std::unordered_set<int64_t> solid;     // solid block cells (get edge decoration)
+	std::unordered_set<int64_t> occupied;  // any object (keeps background pieces off the level)
 	std::vector<std::pair<int, int>> cells;
-	int minX = INT_MAX, maxX = INT_MIN, minY = INT_MAX, maxY = INT_MIN;
+	int minX = INT_MAX, maxX = INT_MIN, maxY = INT_MIN;
 
 	for (auto obj : CCArrayExt<GameObject*>(lel->m_objects)) {
-		if (!obj || obj->m_objectType != GameObjectType::Solid) continue;
+		if (!obj) continue;
 		int cx = static_cast<int>(std::floor(obj->getPositionX() / GRID));
 		int cy = static_cast<int>(std::floor(obj->getPositionY() / GRID));
-		if (!solid.insert(cellKey(cx, cy)).second) continue;
-		cells.emplace_back(cx, cy);
-		minX = std::min(minX, cx); maxX = std::max(maxX, cx);
-		minY = std::min(minY, cy); maxY = std::max(maxY, cy);
+		minX = std::min(minX, cx); maxX = std::max(maxX, cx); maxY = std::max(maxY, cy);
+		occupied.insert(cellKey(cx, cy));
+		if (obj->m_objectType == GameObjectType::Solid && solid.insert(cellKey(cx, cy)).second) {
+			cells.emplace_back(cx, cy);
+		}
 	}
-	if (cells.empty()) return 0;
+	if (minX == INT_MAX) return -1;
+	if (maxX - minX < 20) maxX = minX + 20; // give tiny levels some room
 
-	// ---- Edge decoration ----
+	// ---- Edge decoration on solid blocks ----
 	for (auto [cx, cy] : cells) {
 		float x = cx * GRID + GRID / 2, y = cy * GRID + GRID / 2;
 		float off = GRID / 2 + 7.5f;
@@ -91,20 +99,31 @@ static int autoDeco(LevelEditorLayer* lel, Theme const& th, double density, bool
 		}
 	}
 
+	// ---- Ground decoration along the whole level ----
+	int const firstRow = static_cast<int>(GROUND_TOP / GRID); // first block row above the ground
+	if (!th.top.empty()) {
+		for (int gx = minX - 6; gx <= maxX + 6; gx++) {
+			if (occupied.count(cellKey(gx, firstRow)) || c.r() > density) continue;
+			c.place(c.pick(th.top), {gx * GRID + GRID / 2, GROUND_TOP + 7.5f}, c.edgeScale(), 0, 0, false);
+		}
+	}
+
 	// ---- Background scatter (stars, embers, eyes, planets...) ----
 	float pad = 8 * GRID;
 	float x0 = minX * GRID - pad, x1 = (maxX + 1) * GRID + pad;
-	float y0 = minY * GRID - pad, y1 = (maxY + 1) * GRID + pad * 2;
+	float y0 = GROUND_TOP + 2 * GRID;
+	float y1 = std::max((maxY + 1) * GRID, GROUND_TOP + 8 * GRID) + pad;
+	float regionCells = ((x1 - x0) / GRID) * ((y1 - y0) / GRID);
 
 	auto isFree = [&](CCPoint p) {
-		return !solid.count(cellKey(
+		return !occupied.count(cellKey(
 			static_cast<int>(std::floor(p.x / GRID)),
 			static_cast<int>(std::floor(p.y / GRID))
 		));
 	};
 
-	int nSmall = static_cast<int>(cells.size() * th.floaterDensity * density);
-	int nBig = std::max(1, static_cast<int>(cells.size() * th.bigDensity * density));
+	int nSmall = static_cast<int>(regionCells * th.floaterDensity * density * .15f);
+	int nBig = std::max(1, static_cast<int>(regionCells * th.bigDensity * density));
 
 	for (int i = 0; i < nSmall && !th.floaters.empty(); i++) {
 		CCPoint p{c.range(x0, x1), c.range(y0, y1)};
@@ -144,8 +163,12 @@ protected:
 				double density = Mod::get()->getSettingValue<double>("density");
 				bool colors = Mod::get()->getSettingValue<bool>("use-color-channels");
 				int n = autoDeco(m_lel, th, density, colors);
-				std::string msg = fmt::format("{}: placed {} objects", th.name, n);
-				Notification::create(msg, NotificationIcon::Success)->show();
+				if (n < 0) {
+					Notification::create("Level is empty: add some blocks first", NotificationIcon::Warning)->show();
+				} else {
+					std::string msg = fmt::format("{}: placed {} objects (Undo reverts them)", th.name, n);
+					Notification::create(msg, n > 0 ? NotificationIcon::Success : NotificationIcon::Warning)->show();
+				}
 				this->onClose(nullptr);
 			});
 			float col = static_cast<float>(i % 2);
