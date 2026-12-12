@@ -1,12 +1,12 @@
 {
-	"geode": "4.0.0",
+	"geode": "5.8.2",
 	"gd": {
 		"win": "*",
 		"android": "*",
 		"mac": "*",
 		"ios": "*"
 	},
-	"version": "v0.1.0",
+	"version": "v0.2.0",
 	"id": "yourname.autodeco",
 	"name": "Auto Deco",
 	"developer": "yourname",
@@ -22,6 +22,12 @@
 			"control": {
 				"slider": true
 			}
+		},
+		"use-color-channels": {
+			"type": "bool",
+			"name": "Use Theme Color Channels",
+			"description": "Tint decorations with color channels 200-259 (define them in your level first, otherwise they show white).",
+			"default": false
 		}
 	}
 }
